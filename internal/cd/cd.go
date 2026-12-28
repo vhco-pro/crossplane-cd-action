@@ -246,6 +246,7 @@ func runPublish(ctx context.Context, config Config, runner Runner) (err error) {
 	return writeOutputs(config.Output, [][2]string{
 		{"digest", published.Digest},
 		{"ref", ref},
+		{"repository", config.Repository},
 		{"files", strings.Join(files, "\n")},
 		{"assets", assets},
 	})

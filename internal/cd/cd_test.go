@@ -218,7 +218,11 @@ func TestRawReleaseLifecycle(t *testing.T) {
 	mustRun(t, "publish", config, runner)
 
 	outputs := readOutputs(t, config.Output)
-	wantRef := "ghcr.io/vhco-pro/demo@" + outputs["digest"]
+	wantRepository := "ghcr.io/vhco-pro/demo"
+	if outputs["repository"] != wantRepository {
+		t.Errorf("attestation subject name = %q, want %q", outputs["repository"], wantRepository)
+	}
+	wantRef := wantRepository + "@" + outputs["digest"]
 	if outputs["ref"] != wantRef || !runner.signed[wantRef] {
 		t.Fatalf("ref %q was not published and signed", outputs["ref"])
 	}

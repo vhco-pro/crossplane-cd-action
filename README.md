@@ -1,6 +1,6 @@
 # Crossplane CD
 
-The [action](action.yml) packages a checked Crossplane bundle, verifies the registry content, signs its digest and creates a GitHub Release.
+The [action](action.yml) packages a checked Crossplane bundle, verifies the registry content, signs its digest and creates a GitHub Release. It can also record GitHub build provenance for the package and release files.
 
 ## Architecture
 
@@ -24,6 +24,12 @@ Check out the exact stable `vX.Y.Z` tag with full history. Pass `source`, `bundl
 The job needs `contents: write`, `packages: write` and `id-token: write`. The [registry code](internal/cd/registry.go) compares existing content before reuse. Cosign verifies the workflow identity and issuer against the exact digest. The GitHub Release includes the package, its digest, documentation and checksums. The registry signature covers the package. Documentation and checksums are separate attachments.
 
 The [shared workflow](https://github.com/vhco-pro/crossplane-release-workflow/tree/feat/crossplane-toolkit) shows how the checked bundle reaches this action.
+
+### Verify GitHub provenance
+
+Set `github-provenance: 'true'` on public repositories or on private or internal repositories with GitHub Enterprise Cloud. Grant the job `attestations: write` in addition to `id-token: write`. The action registers attestations with GitHub after it verifies the registry digest and before it creates the Release. The attestations belong to the calling repository. The default is off so a repository can release with Cosign signing on any supported GitHub plan.
+
+After downloading a release file, verify it with `gh attestation verify <file> --repo <owner>/<repo>`. For a registry package, use `gh attestation verify oci://<repository>@<digest> --repo <owner>/<repo>` and take the digest reference from `digest.txt`. Authenticate to the registry first if the package is private. See [GitHub's artifact attestation guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 ## Command interface
 
