@@ -1,0 +1,125 @@
+name: Crossplane CD
+description: Package, publish and release a Crossplane bundle that already passed CI
+
+inputs:
+  source:
+    description: Path to the chart or package source, relative to the workspace
+    required: true
+  bundle:
+    description: Path to the bundle produced by the Crossplane CI action
+    required: true
+  format:
+    description: Package format (helm, oci, raw or xpkg).
+    required: false
+    default: oci
+  repository:
+    description: Target registry repository; empty infers ghcr.io, the owner and the source basename
+    required: false
+    default: ''
+  tag:
+    description: Stable release tag in vX.Y.Z form
+    required: true
+  token:
+    description: GitHub token used for the release and for GHCR
+    required: false
+    default: ${{ github.token }}
+  registry-token:
+    description: Registry token for registries other than GHCR
+    required: false
+    default: ''
+  registry-username:
+    description: Login name for a custom registry. Defaults to the GitHub actor.
+    required: false
+    default: ''
+
+outputs:
+  digest:
+    description: Digest of the published artifact
+    value: ${{ steps.publish.outputs.digest }}
+  ref:
+    description: Registry reference of the published artifact
+    value: ${{ steps.publish.outputs.ref }}
+  release-url:
+    description: URL of the GitHub release
+    value: ${{ steps.release.outputs.release-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
+    - name: Set up Helm
+      if: inputs.format == 'helm'
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      with:
+        version: v4.3.3
+
+    - name: Set up ORAS
+      uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      with:
+        version: 1.5.0
+
+    - name: Set up Crossplane CLI
+      if: inputs.format == 'xpkg'
+      uses: crossplane-contrib/setup-crossplane-action@98ad41f49e3de6a92151af4986d247a8168a68f4 # v0.2.0
+      with:
+        version: v2.5.0
+        checksum: 065dd6b40c9ea5fc71e49900d5c924cc0bec7f58375922ddbde6b402f292347e
+        cache: 'false'
+
+    - name: Set up Cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      with:
+        cosign-release: v2.6.3
+
+    - name: Build CLI
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -buildvcs=false -mod=readonly -o "$RUNNER_TEMP/crossplane-cd" ./cmd/crossplane-cd
+
+    - name: Package
+      id: package
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        BUNDLE: ${{ inputs.bundle }}
+        FORMAT: ${{ inputs.format }}
+        REPOSITORY: ${{ inputs.repository }}
+        TAG: ${{ inputs.tag }}
+      run: '"$RUNNER_TEMP/crossplane-cd" package'
+
+    - name: Publish
+      id: publish
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        BUNDLE: ${{ inputs.bundle }}
+        FORMAT: ${{ inputs.format }}
+        REPOSITORY: ${{ inputs.repository }}
+        TAG: ${{ inputs.tag }}
+        WORK: ${{ steps.package.outputs.work }}
+        PACKAGE: ${{ steps.package.outputs.package }}
+        REGISTRY_USERNAME: ${{ inputs.registry-username }}
+        REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: '"$RUNNER_TEMP/crossplane-cd" publish'
+
+    - name: Create GitHub release
+      id: release
+      uses: vhco-pro/gh-release-action@7d87a95717a08e5ada8b7291ab06813cd36427ef # v0.2.0
+      with:
+        tag: ${{ inputs.tag }}
+        files: ${{ steps.publish.outputs.files }}
+        token: ${{ inputs.token }}
+
+    - name: Clean up
+      if: ${{ always() && steps.package.outputs.work != '' }}
+      shell: bash
+      env:
+        WORK: ${{ steps.package.outputs.work }}
+        ASSETS: ${{ steps.publish.outputs.assets }}
+      run: '"$RUNNER_TEMP/crossplane-cd" cleanup'
