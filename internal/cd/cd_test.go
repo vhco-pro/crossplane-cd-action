@@ -170,6 +170,7 @@ func testConfig(t *testing.T, format Format) Config {
 		Output:      filepath.Join(temp, "output"),
 		Owner:       "Vhco-Pro",
 		WorkflowRef: "vhco-pro/demo/.github/workflows/release.yaml@refs/tags/v1.2.3",
+		SourceRepo:  "vhco-pro/demo",
 		Username:    "tester",
 		GitHubToken: testToken,
 	}
@@ -210,6 +211,34 @@ func packaged(t *testing.T, config Config, runner Runner) Config {
 	outputs := readOutputs(t, config.Output)
 	config.Work, config.Package = outputs["work"], outputs["package"]
 	return config
+}
+
+func TestReusableWorkflowVerifiesJobIdentity(t *testing.T) {
+	runner := newFakeRunner()
+	config := packaged(t, testConfig(t, FormatOCI), runner)
+	jobRef := "vhco-pro/crossplane-release-workflow/.github/workflows/crossplane.yml@584ed6200bcef6cfea1873316fd3304367cb9375"
+	config.WorkflowRef = ConfigFromEnv(func(name string) string {
+		return map[string]string{
+			"SIGNING_WORKFLOW_REF": jobRef,
+			"GITHUB_WORKFLOW_REF":  config.WorkflowRef,
+		}[name]
+	}).WorkflowRef
+	mustRun(t, "publish", config, runner)
+	for _, command := range runner.calls {
+		if command.Name == "cosign" && command.Args[0] == "verify" {
+			if got := flagValue(command.Args, "--certificate-identity"); got != "https://github.com/"+jobRef {
+				t.Errorf("signing identity = %q, want the reusable workflow %q", got, jobRef)
+			}
+			if got := flagValue(command.Args, "--certificate-github-workflow-repository"); got != "vhco-pro/demo" {
+				t.Errorf("certificate source repository = %q, want vhco-pro/demo", got)
+			}
+			if got := flagValue(command.Args, "--certificate-github-workflow-ref"); got != config.Ref {
+				t.Errorf("certificate source ref = %q, want %q", got, config.Ref)
+			}
+			return
+		}
+	}
+	t.Fatal("the published digest was not verified")
 }
 
 func TestRawReleaseLifecycle(t *testing.T) {

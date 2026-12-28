@@ -3,6 +3,7 @@ package cd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -39,7 +40,8 @@ var (
 	tagPattern       = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	hostPattern      = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
 	componentPattern = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$`)
-	workflowPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[^@\s]+@refs/\S+$`)
+	repositorySlug   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	workflowPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[^@\s]+@(?:refs/\S+|[0-9a-f]{40})$`)
 )
 
 // Command is one external process. Secrets belong in Stdin, never in Args.
@@ -107,6 +109,7 @@ type Config struct {
 	Output      string
 	Owner       string
 	WorkflowRef string
+	SourceRepo  string
 	Username    string
 	Token       string
 	GitHubToken string
@@ -132,7 +135,8 @@ func ConfigFromEnv(getenv func(string) string) Config {
 		RunnerTemp:  getenv("RUNNER_TEMP"),
 		Output:      getenv("GITHUB_OUTPUT"),
 		Owner:       getenv("GITHUB_REPOSITORY_OWNER"),
-		WorkflowRef: getenv("GITHUB_WORKFLOW_REF"),
+		WorkflowRef: cmp.Or(getenv("SIGNING_WORKFLOW_REF"), getenv("GITHUB_WORKFLOW_REF")),
+		SourceRepo:  getenv("GITHUB_REPOSITORY"),
 		Username:    username,
 		Token:       getenv("REGISTRY_TOKEN"),
 		GitHubToken: getenv("GITHUB_TOKEN"),
@@ -195,9 +199,12 @@ func runPackage(ctx context.Context, config Config, runner Runner) (err error) {
 }
 
 func runPublish(ctx context.Context, config Config, runner Runner) (err error) {
-	identity, err := workflowIdentity(config.WorkflowRef, config.Ref)
+	identity, err := workflowIdentity(config.WorkflowRef)
 	if err != nil {
 		return err
+	}
+	if !repositorySlug.MatchString(config.SourceRepo) {
+		return fmt.Errorf("GITHUB_REPOSITORY %q must name the source owner and repository", config.SourceRepo)
 	}
 	work, err := workPath(config.RunnerTemp, config.Work)
 	if err != nil {
@@ -236,7 +243,7 @@ func runPublish(ctx context.Context, config Config, runner Runner) (err error) {
 		return err
 	}
 	ref := config.Repository + "@" + published.Digest
-	if err := registry.SignAndVerify(ctx, ref, identity, published.Reused); err != nil {
+	if err := registry.SignAndVerify(ctx, ref, identity, config.SourceRepo, config.Ref, published.Reused); err != nil {
 		return err
 	}
 	assets, files, err := writeAssets(config.Workspace, work, config.Format, file, ref)
@@ -403,9 +410,9 @@ func verifyCheckout(ctx context.Context, runner Runner, workspace, tag string) e
 	return nil
 }
 
-func workflowIdentity(workflowRef, ref string) (string, error) {
-	if !workflowPattern.MatchString(workflowRef) || !strings.HasSuffix(workflowRef, "@"+ref) {
-		return "", fmt.Errorf("GITHUB_WORKFLOW_REF %q is not a workflow at %s", workflowRef, ref)
+func workflowIdentity(workflowRef string) (string, error) {
+	if !workflowPattern.MatchString(workflowRef) {
+		return "", fmt.Errorf("%q is not a valid signing workflow ref", workflowRef)
 	}
 	return "https://github.com/" + workflowRef, nil
 }

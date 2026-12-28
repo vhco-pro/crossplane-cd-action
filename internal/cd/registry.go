@@ -347,11 +347,13 @@ func digestOf(data []byte) string {
 
 // SignAndVerify signs a digest reference keylessly and verifies the signer. A
 // reused version that already carries a valid signature is not signed again.
-func (r *Registry) SignAndVerify(ctx context.Context, ref, identity string, reused bool) error {
+func (r *Registry) SignAndVerify(ctx context.Context, ref, identity, sourceRepo, sourceRef string, reused bool) error {
 	verify := Command{Name: "cosign", Args: []string{
 		"verify",
 		"--certificate-identity", identity,
 		"--certificate-oidc-issuer", oidcIssuer,
+		"--certificate-github-workflow-repository", sourceRepo,
+		"--certificate-github-workflow-ref", sourceRef,
 		ref,
 	}}
 	if reused {

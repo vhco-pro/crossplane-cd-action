@@ -21,7 +21,7 @@ The [action](action.yml) packages a checked Crossplane bundle, verifies the regi
 
 Check out the exact stable `vX.Y.Z` tag with full history. Pass `source`, `bundle` and `tag`. The bundle contains `install.yaml` and `docs/`. The default registry repository is `ghcr.io/<owner>/<source-name>`. A custom repository takes its own `registry-username` and `registry-token`.
 
-The job needs `contents: write`, `packages: write` and `id-token: write`. The [registry code](internal/cd/registry.go) compares existing content before reuse. Cosign verifies the workflow identity and issuer against the exact digest. The GitHub Release includes the package, its digest, documentation and checksums. The registry signature covers the package. Documentation and checksums are separate attachments.
+The job needs `contents: write`, `packages: write` and `id-token: write`. The [registry code](internal/cd/registry.go) compares existing content before reuse. Cosign checks that the signature for the exact digest comes from the workflow that defines the release job and names the calling repository and release tag. The GitHub Release includes the package, its digest, documentation and checksums. The registry signature covers the package. Documentation and checksums are separate attachments.
 
 The [shared workflow](https://github.com/vhco-pro/crossplane-release-workflow/tree/feat/crossplane-toolkit) shows how the checked bundle reaches this action.
 

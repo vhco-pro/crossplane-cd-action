@@ -107,6 +107,7 @@ runs:
         TAG: ${{ inputs.tag }}
         WORK: ${{ steps.package.outputs.work }}
         PACKAGE: ${{ steps.package.outputs.package }}
+        SIGNING_WORKFLOW_REF: ${{ job.workflow_ref || github.workflow_ref }}
         REGISTRY_USERNAME: ${{ inputs.registry-username }}
         REGISTRY_TOKEN: ${{ inputs.registry-token }}
         GITHUB_TOKEN: ${{ inputs.token }}
