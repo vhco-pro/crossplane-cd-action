@@ -2,6 +2,12 @@
 
 The [action](action.yml) packages a checked Crossplane bundle, verifies the registry content, signs its digest and creates a GitHub Release.
 
+## Architecture
+
+![CD compares registry content and verifies a Cosign signature before creating the GitHub Release.](docs/architecture/architecture.svg)
+
+[Editable draw.io diagram](docs/architecture/architecture.drawio) · [Source references](docs/architecture/brief.md)
+
 ## Package choices
 
 | Format | Delivery |
@@ -18,6 +24,10 @@ Check out the exact stable `vX.Y.Z` tag with full history. Pass `source`, `bundl
 The job needs `contents: write`, `packages: write` and `id-token: write`. The [registry code](internal/cd/registry.go) compares existing content before reuse. Cosign verifies the workflow identity and issuer against the exact digest. The GitHub Release includes the package, its digest, documentation and checksums. The registry signature covers the package. Documentation and checksums are separate attachments.
 
 The [shared workflow](https://github.com/vhco-pro/crossplane-release-workflow/tree/feat/crossplane-toolkit) shows how the checked bundle reaches this action.
+
+## Command interface
+
+The [Go entry point](cmd/crossplane-cd/main.go) accepts one operation per action step. `package` creates the checked archive, `publish` verifies delivery and prepares release files, and `cleanup` removes the temporary directories. The action passes values through environment variables. A command framework becomes useful when people need to discover and run a larger set of commands interactively.
 
 ## Local verification
 
